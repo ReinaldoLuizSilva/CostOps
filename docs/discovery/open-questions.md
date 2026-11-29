@@ -6,26 +6,34 @@ Tracked during product discovery. Resolved items move to `GLOSSARY.md` or `docs/
 
 - **Unvalidated problem.** The multi-cloud cost-visibility pain is a hypothesis; it is not yet confirmed by anyone who administers multi-client environments.
 - **Thin real data.** The only available environment is a personal Azure study subscription, with few resources and low spend. History comparison and anomaly detection cannot be meaningfully exercised on it alone.
+- **Free Trial lifetime.** The study subscription is a Free Trial with the spending limit on: it is time- and credit-limited and is disabled when either runs out unless the Operator upgrades it. Collection from M2 onwards needs it active, and the plan runs past February 2027 (D-02). Cost Management also excludes credits, and Free Trial historical data might not match the invoice. Check the expiry in the portal and decide on an upgrade before collection depends on it.
 
 ## Mitigations agreed
 
 - Unvalidated problem → parallel, non-code validation conversations (see `product-brief.md`).
 - Thin real data → synthetic dataset as a first-class project artifact.
 
-## Blockers to check
+## Blockers
 
-- **Azure offer type of the study subscription.** Azure for Students and Sponsorship are not supported by Cost Management APIs. Check in the portal: Subscriptions → Overview (Offer / Offer ID) and Cost Management + Billing → Properties (billing account type). See `research-cost-apis.md`.
+- ~~**B-01 Azure offer type of the study subscription.**~~ **Resolved 2026-11-29 (Issue #5):** evidence collected manually by the Operator in the portal; identifiers deliberately not recorded.
+  - Subscription: state Enabled; offer **Free Trial**, Offer ID **MS-AZR-0044P**, Quota ID `FreeTrial_2014-09-01`; spending limit On.
+  - Billing account: type **Individual**, agreement **Microsoft Customer Agreement (MCA)**.
+  - Association: the Operator confirmed the subscription is billed through that MCA billing account (listed under its billing profile / invoice section).
+  - Support: Free Trial (MS-AZR-0044P, `FreeTrial_2014-09-01`) is a supported Cost Management offer; Azure for Students and Sponsorship, the unsupported cases, do not apply. See `research-cost-apis.md` → *Study subscription: actual offer and billing account*.
+- **B-02 Collection spike outcome** (blocker for M2) — pending, Issue #11. The MCA evidence widens the candidate mechanisms (see *Pending decisions*); none is chosen yet.
+- **B-03 First OIDC token exchange** (blocker for M4) — pending, Issue #10.
 
 ## Open questions
 
 - ~~Finality cutoff vs provider billing periods.~~ **Resolved (specification phase):** a provider-agnostic Re-collection Window of 45 days; see `product-brief.md`.
-- **Cost basis when EffectiveCost is unavailable.** MOSP data has no amortized cost; under the no-fabrication rule EffectiveCost may be null. The specification picks one Cost Basis per Client per Report: EffectiveCost only when populated on every Cost Record in scope, otherwise BilledCost for everything, stated in the Report. Confirm after the spike.
-- **ChargeCategory for MOSP.** The MOSP export has no charge type. It stays null unless the spike finds a provider-documented source or rule.
+- **Cost basis when EffectiveCost is unavailable.** Raised under the MOSP assumption (MOSP data has no amortized cost); under the no-fabrication rule EffectiveCost may be null. The specification picks one Cost Basis per Client per Report: EffectiveCost only when populated on every Cost Record in scope, otherwise BilledCost for everything, stated in the Report. The study subscription is MCA, whose exports document an amortized dataset; whether EffectiveCost is actually populated is confirmed by the spike (Issue #11). The rule stays, since other Clients may still be MOSP.
+- **ChargeCategory.** Raised under the MOSP assumption: the MOSP export has no charge type, so ChargeCategory stays null unless a provider-documented source or rule exists. Whether the MCA data available to the study subscription carries a charge type is confirmed by the spike (Issue #11).
 - **OIDC subject details.** Confirm on the first token exchange (M1) the exact immutable environment subject and whether Azure matches it case-sensitively.
 
 ## Pending decisions
 
-- **Azure cost collection mechanism** — decided by a ~1 h spike on the study subscription before M2. Preference: **Exports to Blob** if the MOSP subscription offers the actual-cost dataset; fallback: **Query API**; rejected: legacy Consumption Usage Details API (deprecated except pay-as-you-go). Spike steps: (1) try creating an export in the portal and note available datasets/formats; (2) run a Query API call grouped by `ResourceId` at Daily granularity; (3) compare both totals with Cost Analysis. Write the ADR after the spike, with its results.
+- **Azure cost collection mechanism** (Issue #11, B-02) — decided by a ~1 h spike on the study subscription before M2. The earlier preference was written for a MOSP subscription (**Exports to Blob** if the actual-cost dataset is offered; fallback **Query API**). The subscription is billed through an MCA billing account (B-01), so the documented candidates are now: **Exports** (actual, amortized, and native **FOCUS** datasets), **Query API**, and the **Cost Details API** (EA/MCA only). Their actual availability depends on scope (subscription vs billing profile), permissions and what the portal really offers, so nothing is chosen yet. Rejected: legacy Consumption Usage Details API. Spike steps: (1) try creating an export in the portal and note available datasets/formats, including FOCUS; (2) run a Query API call grouped by `ResourceId` at Daily granularity; (3) check whether the Cost Details API is reachable at the scope and role CostOps would use; (4) compare totals with Cost Analysis. Write the ADR after the spike, with its results.
+- **Native FOCUS export for the study subscription** (Issue #11) — documented for MCA bought through the Azure website, not for MOSP. If available, it bears on how much of the Azure→FOCUS mapping CostOps owns (ADR-0002); decide with the spike evidence.
 - **Second provider order (M8)**: leaning **OCI before GCP** — OCI FOCUS cost reports are GA and file-based (like Azure exports) and the Operator knows OCI; GCP's FOCUS export is Preview and requires BigQuery with per-query cost. Decide at M8.
 
 ## Backlog candidates captured during discovery
