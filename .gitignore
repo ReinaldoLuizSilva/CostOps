@@ -1,0 +1,52 @@
+# --- Data and secrets (SR-07): never commit ---------------------------------
+
+# Local history store (same layout as the Azure containers: config, raw,
+# cost-records, inventory, reports) and any Report written on disk.
+/data/
+/reports/
+*.parquet
+
+# Environment files and credentials
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.pfx
+
+# Terraform state, plans and variables (variables may hold real IDs)
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+*.tfvars
+*.tfvars.json
+!*.tfvars.example
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+
+# Local agent settings
+.claude/settings.local.json
+
+# --- Python -----------------------------------------------------------------
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# --- Editors and OS ---------------------------------------------------------
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

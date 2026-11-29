@@ -1,0 +1,8 @@
+# Normalize line endings: text is stored as LF and checked out as LF on
+# every platform, so Ruff, Terraform fmt and CI see the same bytes.
+* text=auto eol=lf
+
+*.parquet binary
+*.png     binary
+*.jpg     binary
+*.zip     binary
