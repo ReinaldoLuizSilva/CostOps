@@ -1,6 +1,6 @@
 # Research: cost APIs, FOCUS and Azure constraints
 
-Verified against official documentation on 2026-11-27. Re-check before relying on any limit or price.
+Verified against official documentation on 2026-11-27; supported offers and export datasets re-checked on 2026-11-29. Re-check before relying on any limit or price.
 
 ## FinOps FOCUS
 
@@ -34,7 +34,32 @@ Verified against official documentation on 2026-11-27. Re-check before relying o
 - GitHub Actions → Azure via workload identity federation (app registration or user-assigned managed identity): no secrets, free.
 - Blob LRS hot ≈ US$0.02–0.03/GB-month (eastus / brazilsouth, Retail Prices API); a few GB with daily writes is well under US$1/month.
 
+## Study subscription: actual offer and billing account (verified 2026-11-29)
+
+Evidence collected manually by the Operator in the portal (Issue #5, resolves B-01). Identifiers are deliberately not recorded.
+
+| Item | Evidence |
+|---|---|
+| Subscription state | Enabled |
+| Offer / Offer ID | Free Trial, MS-AZR-0044P |
+| Quota ID | `FreeTrial_2014-09-01` |
+| Spending limit | On |
+| Billing account type | Individual |
+| Agreement type | Microsoft Customer Agreement (MCA) |
+| Subscription → billing account | Confirmed by the Operator: billed through that MCA billing account |
+
+What the documentation says about this combination:
+
+- **Supported.** Microsoft's supported-offers table lists `Free Trial | FreeTrial_2014-09-01 | MS-AZR-0044P` (data available from 2018-10-02), filed under the Pay-as-you-go category. Footnote: historical data for credit-based subscriptions might not match the invoice; costs exclude free and prepaid credits. https://learn.microsoft.com/en-us/azure/cost-management-billing/costs/understand-cost-mgt-data
+- **Offer ID alone does not identify the billing account.** The same table lists MCA subscriptions as "Microsoft Azure Plan" (MS-AZR-0017G) and notes that quota IDs are shared across MCA and classic offers. The MCA association therefore rests on the Operator's portal confirmation, not on the offer ID.
+- **MCA widens the documented options**, compared with the MOSP assumption the earlier research was written for:
+  - Exports: Cost and usage **actual**, **amortized** and **FOCUS** datasets are documented for "MCA that you bought through the Azure website" (FOCUS not at management-group scope). https://learn.microsoft.com/en-us/azure/cost-management-billing/costs/tutorial-improved-exports
+  - **Cost Details API**: documented for EA/MCA only, so it becomes a candidate. https://learn.microsoft.com/en-us/azure/cost-management-billing/costs/manage-automation
+  - None of the docs mentions Free Trial specifically for exports or the Cost Details API. Availability at the scope CostOps would use (subscription or billing profile), the roles each scope needs, and what the portal actually offers remain to be confirmed by the spike (Issue #11, B-02). No mechanism is chosen here.
+
 ## Collection mechanism for MOSP pay-as-you-go (verified 2026-11-27)
+
+> **Assumption superseded for the study subscription (2026-11-29).** This section was written assuming the study subscription was MOSP pay-as-you-go. It turned out to be a Free Trial billed through an MCA billing account (see above). The facts below stay valid for MOSP and are kept for any future MOSP Client; they no longer describe the study subscription.
 
 - Microsoft recommends **Exports** for MOSP; the Cost Details API is not supported for it. https://learn.microsoft.com/en-us/azure/cost-management-billing/automate/get-usage-details-legacy-customer
 - **Docs conflict**: the exports tutorial lists Actual/Amortized datasets only for EA/MCA/MPA; the only explicit MOSP statement is that FOCUS is unsupported. Must be confirmed manually in the portal. https://learn.microsoft.com/en-us/azure/cost-management-billing/costs/tutorial-improved-exports
@@ -44,14 +69,16 @@ Verified against official documentation on 2026-11-27. Re-check before relying o
 - **Query API**: up to 2 group-bys (Dimension or TagKey), Daily/Monthly, `nextLink` pagination; grouping by `ResourceId` at Daily granularity is only evidenced in Q&A, not reference docs; page size undocumented (~5,000 rows reported). https://learn.microsoft.com/en-us/rest/api/cost-management/query/usage
 - **Consumption Usage Details API**: deprecated except for pay-as-you-go and Visual Studio; no retirement date.
 - **Terraform**: `azurerm_subscription_cost_management_export` (CSV only, no identity/partition options). Creating exports needs Cost Management Contributor plus storage permissions; firewall-protected storage works via the export's system-assigned managed identity, but whether a Terraform-created export gets it is unverified.
-- **Currency**: MS-AZR-0003P in Brazil bills in **BRL**. https://azure.microsoft.com/en-us/pricing/offers/ms-azr-0003p
+- **Currency**: MS-AZR-0003P in Brazil bills in **BRL**. https://azure.microsoft.com/en-us/pricing/offers/ms-azr-0003p (pay-as-you-go offer; the study subscription's billing currency is unverified and is observed in the spike.)
 - FinOps toolkit hubs (0.2+) do not support MOSP.
 
-### To confirm manually (spike)
+### To confirm manually (spike, Issue #11)
 
-1. Which export datasets/formats the portal offers on the study subscription.
-2. Query API page size.
-3. Daily grouping by `ResourceId` on MOSP.
+1. Which export datasets/formats the portal offers on the study subscription (actual, amortized, FOCUS).
+2. Whether the Cost Details API is reachable, at which scope and with which role.
+3. Query API page size.
+4. Daily grouping by `ResourceId`.
+5. Billing currency.
 
 ## GitHub Actions OIDC, Environments and Terraform import (verified 2026-11-27)
 
