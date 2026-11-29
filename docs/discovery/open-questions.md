@@ -38,7 +38,7 @@ Tracked during product discovery. Resolved items move to `GLOSSARY.md` or `docs/
 
 ## Backlog candidates captured during discovery
 
-- **M1**: configure Claude Code deny rules (write-verb `az`, `terraform apply`/`destroy`, `git push` to `main`) — see `docs/agents/boundaries.md`.
+- ~~**M1**: configure Claude Code deny rules (write-verb `az`, `terraform apply`/`destroy`, `git push` to `main`)~~ — done in Issue #8; see `docs/agents/boundaries.md` → *Technical enforcement*.
 - **Post-v0.1.0**: active notification via a private webhook (first item).
 - **Post-v0.1.0**: flag cost decreases as anomalies.
 - **Post-v0.1.0**: idle-resource heuristic "Resource with zero cost for N days".
