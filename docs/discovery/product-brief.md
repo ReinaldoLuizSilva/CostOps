@@ -84,7 +84,7 @@ Azure already provides anomaly alerts, budgets and scheduled cost emails, for Az
 
 ## Security baseline (from the first commit)
 
-- **Repository**: `.gitignore` blocks local data (`data/`, `reports/`, `*.parquet`), Terraform state/vars (`*.tfstate*`, `*.tfvars`, `.terraform/`) and `.env`; GitHub secret scanning and push protection on; a fixture-guard test fails if test files contain real-looking GUIDs outside the agreed fictitious values; subscription/tenant/client IDs live as GitHub Environment `collect` variables, never in code.
+- **Repository**: `.gitignore` blocks local data (`data/`, `reports/`, `*.parquet`), Terraform state/vars (`*.tfstate*`, `*.tfvars`, `.terraform/`) and `.env`; GitHub secret scanning and push protection on; a fixture-guard test fails if test files contain real-looking GUIDs outside the agreed fictitious values; subscription/tenant/client IDs live as GitHub Environment `collect` secrets (masked in logs, unlike variables; ADR-0006), never in code.
 - **CI / supply chain**: `main` protected (PR + green CI); Environment `collect` restricted to `main`; actions pinned by commit SHA; Dependabot for pip and actions; minimal `permissions:` per workflow (`id-token: write` only where OIDC is used).
 - **Azure storage**: see ADR-0008.
 - **Accepted risks**: storage reachable from the internet behind identity only; public repository means public logs, mitigated by never printing data.
