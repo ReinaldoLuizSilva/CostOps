@@ -31,6 +31,8 @@ jobs:
     timeout-minutes: 5
     environment: collect
     permissions:
+      # Lets azure/login request this job's GitHub OIDC token and exchange it
+      # with Microsoft Entra for the lab identity. No other scope is granted.
       id-token: write
     env:
       # Default Azure CLI output format for every az call in this job.

@@ -1,11 +1,17 @@
 """Tests for the temporary AC-13 negative proof classifier (Issue #10).
 
-All identifiers are fictitious and no network call is made: HTTP is a fake.
+All identifiers are fictitious. The classifier tests use a fake HTTP transport,
+and an autouse fixture refuses any socket connection that is not loopback, so
+no test can reach GitHub, Entra or any other external host. Only the transport
+tests talk to a local server on 127.0.0.1.
 """
 
 import base64
+import http.server
 import importlib.util
 import json
+import socket
+import threading
 import urllib.parse
 from pathlib import Path
 
@@ -99,6 +105,14 @@ def test_fail_when_entra_issues_a_token():
     assert not any("AZURE-ACCESS-TOKEN" in line for line in lines)
 
 
+def test_fail_even_if_token_arrives_with_a_redirect_status():
+    issued = (302, json.dumps({"access_token": "x"}).encode())
+
+    code, lines, _ = execute(http=FakeHttp(entra=issued))
+
+    assert (code, result_line(lines)) == (1, "RESULT=FAIL reason=token-issued")
+
+
 def test_fail_even_if_token_arrives_with_an_error_status():
     issued = (400, json.dumps({"access_token": "x", "error_codes": [700213]}).encode())
 
@@ -121,6 +135,8 @@ def test_fail_even_if_token_arrives_with_an_error_status():
             "reason=github-oidc-unavailable",
         ),
         ({}, FakeHttp(github=(500, b"oops")), "reason=github-oidc-unavailable"),
+        ({}, FakeHttp(github=(302, b"")), "reason=github-redirect-refused"),
+        ({}, FakeHttp(github=(307, b"{}")), "reason=github-redirect-refused"),
         ({}, FakeHttp(github=(200, b"{}")), "reason=github-oidc-unavailable"),
         ({}, FakeHttp(github=OSError("down")), "reason=github-network-error"),
         (
@@ -187,6 +203,9 @@ def test_inconclusive_on_unexpected_github_claims(claims, expected):
         ((400, b"<html>bad gateway</html>"), "reason=entra-response-unparseable"),
         ((400, b"[700213]"), "reason=entra-response-unparseable"),
         (OSError("timeout"), "reason=entra-network-error"),
+        ((302, b""), "reason=entra-redirect-refused"),
+        ((308, b"<html>moved</html>"), "reason=entra-redirect-refused"),
+        (entra_error(700213, status=301), "reason=entra-redirect-refused"),
     ],
 )
 def test_inconclusive_on_ambiguous_entra_outcomes(entra, expected):
@@ -227,15 +246,43 @@ def test_output_holds_no_identifier_token_or_raw_response(entra):
         assert value.lower() not in printed.lower()
 
 
-def test_identifiers_are_masked_in_both_cases_before_any_result():
+def test_identifiers_and_tokens_are_masked_before_any_result():
     _, lines, _ = execute()
 
     masks = {line.removeprefix("::add-mask::") for line in lines[:-1]}
-    expected = {OWNER_ID, REPOSITORY_ID}
+    expected = {OWNER_ID, REPOSITORY_ID, REQUEST_TOKEN, GITHUB_TOKEN}
     expected |= {v for i in (CLIENT_ID, TENANT_ID) for v in (i, i.upper())}
     assert masks == expected
+    assert all(line.startswith("::add-mask::") for line in lines[:-1])
     assert lines[-1].startswith("RESULT=")
-    assert GITHUB_TOKEN not in masks
+
+
+def test_each_token_is_masked_before_it_is_used():
+    timeline = []
+    fake = FakeHttp()
+
+    def http(method, url, headers, body):
+        timeline.append(("http", method))
+        return fake(method, url, headers, body)
+
+    proof.main(environment(), http, lambda line: timeline.append(("out", line)))
+
+    def position(event):
+        return timeline.index(event)
+
+    bearer_mask = ("out", f"::add-mask::{REQUEST_TOKEN}")
+    jwt_mask = ("out", f"::add-mask::{GITHUB_TOKEN}")
+    assert position(bearer_mask) < position(("http", "GET"))
+    assert position(("http", "GET")) < position(jwt_mask) < position(("http", "POST"))
+
+
+def test_retrieved_token_is_masked_even_when_unparseable():
+    github = (200, json.dumps({"value": "not.a-jwt"}).encode())
+
+    _, lines, _ = execute(http=FakeHttp(github=github))
+
+    assert "::add-mask::not.a-jwt" in lines
+    assert result_line(lines) == "RESULT=INCONCLUSIVE reason=github-token-unparseable"
 
 
 def test_requests_have_the_expected_shape():
@@ -275,3 +322,140 @@ def test_step_summary_gets_only_the_result_line(tmp_path):
 )
 def test_exit_codes(verdict, exit_code):
     assert proof.Result(verdict, "x").exit_code == exit_code
+
+
+LOOPBACK = {"127.0.0.1", "::1", "localhost"}
+
+
+@pytest.fixture(autouse=True)
+def no_external_network(monkeypatch):
+    real_connect = socket.socket.connect
+
+    def loopback_only(self, address):
+        host = address[0] if isinstance(address, tuple) else address
+        if host not in LOOPBACK:
+            raise RuntimeError(f"external network disabled in tests: {host}")
+        return real_connect(self, address)
+
+    monkeypatch.setattr(socket.socket, "connect", loopback_only)
+
+
+def test_external_connections_are_refused():
+    with pytest.raises(RuntimeError, match="external network disabled"):
+        socket.create_connection(("192.0.2.1", 443), timeout=1)
+
+
+@pytest.fixture
+def local_server():
+    hits = []
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def respond(self):
+            self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            hits.append((self.command, self.path, self.headers.get("Authorization")))
+            if self.path.startswith("/oidc"):
+                body = json.dumps({"value": GITHUB_TOKEN}).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            if self.path.startswith("/redirect"):
+                self.send_response(int(self.path.split("/")[2]))
+                self.send_header("Location", f"http://127.0.0.1:{port}/target")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            body = json.dumps({"error_codes": [700213]}).encode()
+            self.send_response(400)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        do_GET = do_POST = respond
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    yield f"http://127.0.0.1:{port}", hits
+    server.shutdown()
+    server.server_close()
+
+
+@pytest.mark.parametrize("status", [301, 302, 303, 307, 308])
+@pytest.mark.parametrize("method", ["GET", "POST"])
+def test_transport_refuses_redirects(local_server, method, status):
+    base, hits = local_server
+    headers = {"Authorization": "bearer must-not-follow"}
+    body = b"x=1" if method == "POST" else None
+
+    code, _ = proof.urllib_http(method, f"{base}/redirect/{status}", headers, body)
+
+    assert code == status
+    assert [path for _, path, _ in hits] == [f"/redirect/{status}"]
+
+
+def test_transport_returns_error_status_and_body(local_server):
+    base, _ = local_server
+
+    status, body = proof.urllib_http("POST", f"{base}/token", {}, b"x=1")
+
+    assert (status, json.loads(body)) == (400, {"error_codes": [700213]})
+
+
+def test_transport_uses_a_bounded_timeout(monkeypatch):
+    seen = {}
+
+    def fake_open(request, timeout):
+        seen["timeout"] = timeout
+        raise TimeoutError
+
+    monkeypatch.setattr(proof.OPENER, "open", fake_open)
+
+    with pytest.raises(TimeoutError):
+        proof.urllib_http("GET", "https://example.test", {}, None)
+    assert seen["timeout"] == proof.TIMEOUT_SECONDS == 15
+
+
+@pytest.mark.parametrize("status", [301, 302, 303, 307, 308])
+def test_end_to_end_github_redirect_is_inconclusive_and_not_followed(
+    local_server, status
+):
+    base, hits = local_server
+    env = environment(ACTIONS_ID_TOKEN_REQUEST_URL=f"{base}/redirect/{status}/oidc?x=1")
+    lines = []
+
+    code = proof.main(env, proof.urllib_http, lines.append)
+
+    assert code == 2
+    assert result_line(lines) == "RESULT=INCONCLUSIVE reason=github-redirect-refused"
+    assert [path for _, path, _ in hits if path.startswith("/target")] == []
+    assert len(hits) == 1
+
+
+@pytest.mark.parametrize("status", [301, 302, 303, 307, 308])
+def test_end_to_end_entra_redirect_is_inconclusive_and_not_followed(
+    local_server, monkeypatch, status
+):
+    base, hits = local_server
+    monkeypatch.setattr(
+        proof, "ENTRA_TOKEN_URL", f"{base}/redirect/{status}/{{tenant}}"
+    )
+    env = environment(ACTIONS_ID_TOKEN_REQUEST_URL=f"{base}/oidc?x=1")
+    lines = []
+
+    code = proof.main(env, proof.urllib_http, lines.append)
+
+    assert code == 2
+    assert result_line(lines) == "RESULT=INCONCLUSIVE reason=entra-redirect-refused"
+    assert [method for method, _, _ in hits] == ["GET", "POST"]
+    assert [path for _, path, _ in hits if path.startswith("/target")] == []
+    printed = "\n".join(line for line in lines if not line.startswith("::add-mask::"))
+    for value in (CLIENT_ID, TENANT_ID, REQUEST_TOKEN, GITHUB_TOKEN):
+        assert value not in printed

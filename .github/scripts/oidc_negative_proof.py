@@ -16,9 +16,12 @@ Verdicts:
                 claims, other or ambiguous Entra codes, network errors).
 
 Output is one line, `RESULT=<verdict> reason=<slug> [code=AADSTS<n>]`, preceded
-only by ::add-mask:: commands that the runner consumes. Tokens, HTTP bodies,
-identifiers and exception messages are never printed and never written to
-disk. Exit codes: 0 PASS, 1 FAIL, 2 INCONCLUSIVE. Standard library only.
+only by ::add-mask:: commands that the runner consumes: the identifiers (lower
+and upper case), the GitHub numeric IDs, the OIDC request bearer token (before
+it is used) and the retrieved OIDC JWT (as soon as it arrives). Tokens, HTTP
+bodies, identifiers and exception messages are never printed otherwise and
+never written to disk. HTTP redirects are never followed: a 3xx answer is
+INCONCLUSIVE. Exit codes: 0 PASS, 1 FAIL, 2 INCONCLUSIVE. Standard library only.
 """
 
 import base64
@@ -66,13 +69,23 @@ def inconclusive(reason: str, code: int | None = None) -> Result:
     return Result("INCONCLUSIVE", reason, code)
 
 
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Refuse every redirect: urllib would forward Authorization to the target."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None  # the 3xx then surfaces as HTTPError and is classified
+
+
+OPENER = urllib.request.build_opener(NoRedirect)
+
+
 def urllib_http(
     method: str, url: str, headers: Mapping[str, str], body: bytes | None
 ) -> tuple[int, bytes]:
     request = urllib.request.Request(url, data=body, headers=dict(headers))
     request.method = method
     try:
-        with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
+        with OPENER.open(request, timeout=TIMEOUT_SECONDS) as response:
             return response.status, response.read()
     except urllib.error.HTTPError as error:
         try:
@@ -81,11 +94,15 @@ def urllib_http(
             error.close()
 
 
+def mask_command(value: str) -> str:
+    return f"::add-mask::{value}"
+
+
 def mask_commands(values: list[str]) -> list[str]:
     variants = set()
     for value in filter(None, values):
         variants |= {value, value.lower(), value.upper()}
-    return [f"::add-mask::{value}" for value in sorted(variants)]
+    return [mask_command(value) for value in sorted(variants)]
 
 
 def expected_subject(env: Mapping[str, str]) -> str | None:
@@ -130,11 +147,13 @@ def classify_entra(status: int, body: bytes) -> Result:
     try:
         payload = json.loads(body)
     except ValueError:
-        return inconclusive("entra-response-unparseable")
+        payload = None
+    if isinstance(payload, dict) and "access_token" in payload:
+        return Result("FAIL", "token-issued")
+    if is_redirect(status):
+        return inconclusive("entra-redirect-refused")
     if not isinstance(payload, dict):
         return inconclusive("entra-response-unparseable")
-    if "access_token" in payload:
-        return Result("FAIL", "token-issued")
     if status < 400:
         return inconclusive("entra-unexpected-success")
     codes = payload.get("error_codes")
@@ -150,6 +169,10 @@ def classify_entra(status: int, body: bytes) -> Result:
     return inconclusive("entra-error-other", codes[0])
 
 
+def is_redirect(status: int) -> bool:
+    return 300 <= status < 400
+
+
 def github_token(env: Mapping[str, str], http: Http) -> str | Result:
     url = env.get("ACTIONS_ID_TOKEN_REQUEST_URL", "")
     bearer = env.get("ACTIONS_ID_TOKEN_REQUEST_TOKEN", "")
@@ -159,6 +182,8 @@ def github_token(env: Mapping[str, str], http: Http) -> str | Result:
     audience = urllib.parse.quote(AUDIENCE, safe="")
     headers = {"Authorization": f"bearer {bearer}", "Accept": "application/json"}
     status, body = http("GET", f"{url}{separator}audience={audience}", headers, None)
+    if is_redirect(status):
+        return inconclusive("github-redirect-refused")
     if status != 200:
         return inconclusive("github-oidc-unavailable")
     try:
@@ -178,6 +203,9 @@ def run(env: Mapping[str, str], http: Http, emit: Callable[[str], None]) -> Resu
     repository_id = env.get("GITHUB_REPOSITORY_ID", "")
     for command in mask_commands([client_id, tenant_id, owner_id, repository_id]):
         emit(command)
+    bearer = env.get("ACTIONS_ID_TOKEN_REQUEST_TOKEN", "")
+    if bearer:
+        emit(mask_command(bearer))
 
     if env.get("GITHUB_REF") != MAIN_REF:
         return inconclusive("ref-not-main")
@@ -195,6 +223,7 @@ def run(env: Mapping[str, str], http: Http, emit: Callable[[str], None]) -> Resu
         return inconclusive("github-network-error")
     if isinstance(token, Result):
         return token
+    emit(mask_command(token))
     try:
         claims = decode_claims(token)
     except ValueError:

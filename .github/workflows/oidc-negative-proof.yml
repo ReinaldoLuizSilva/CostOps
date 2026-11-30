@@ -34,6 +34,9 @@ jobs:
     # Deliberately no `environment:`; its absence is the condition under test.
     permissions:
       contents: read # checkout of the classifier script
+      # Lets the classifier request this job's GitHub OIDC token, whose subject
+      # lacks the collect Environment, to present to Microsoft Entra. Entra
+      # must refuse it; any issued Azure token is dropped unused.
       id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
