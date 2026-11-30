@@ -1,0 +1,82 @@
+name: OIDC proof
+
+# Proves Azure Workload Identity Federation for the lab identity (Issue #10,
+# B-03, AC-13). Manual dispatch only; no schedule. No client secret exists
+# (ADR-0006).
+#
+# AC-13 mechanism under test: Environment `collect` deploys only from `main`,
+# so a run from any other ref is rejected before a token is requested. There
+# is deliberately no job-level branch condition; it would skip the job and
+# hide whether the Environment policy works.
+#
+# Nothing identifying may reach the public log (SR-01, SR-09): Azure IDs come
+# from Environment secrets and are masked (plus case variants), the GitHub
+# numeric IDs in the immutable OIDC subject are masked, Azure CLI output is
+# off by default, and the read-only call discards its output and errors.
+#
+# KNOWN LIMIT: if Azure login fails, azure/login forwards Microsoft Entra
+# diagnostics (AADSTS code, message, trace and correlation IDs) to the public
+# log. Masked values appear as ***, but the rest of the message is public.
+# The Operator must inspect the live log of every run.
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  oidc-proof:
+    name: OIDC token exchange and read-only call
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: collect
+    permissions:
+      id-token: write
+    env:
+      # Default Azure CLI output format for every az call in this job.
+      # azure/login then logs a harmless "Failed to parse Azure CLI version."
+      # warning; the parsed version is only used for auth-type IDENTITY.
+      AZURE_CORE_OUTPUT: none
+    steps:
+      # The runner masks secrets by exact value only. Register lower- and
+      # upper-case variants of the Azure IDs in case Azure echoes them in a
+      # different case. azure/login also prints the decoded subject claim
+      # repo:<owner>@<owner_id>/CostOps@<repo_id>:environment:collect; masking
+      # the numeric IDs (runner default env vars, never echoed in the step
+      # header) keeps the format visible as B-03 evidence. Values are never
+      # printed: add-mask commands are consumed by the runner, not echoed.
+      - name: Mask identifiers
+        shell: bash
+        env:
+          MASK_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          MASK_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          MASK_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+        run: |
+          : "${GITHUB_REPOSITORY_OWNER_ID:?missing}" "${GITHUB_REPOSITORY_ID:?missing}"
+          : "${MASK_CLIENT_ID:?missing}" "${MASK_TENANT_ID:?missing}" "${MASK_SUBSCRIPTION_ID:?missing}"
+          echo "::add-mask::${GITHUB_REPOSITORY_OWNER_ID}"
+          echo "::add-mask::${GITHUB_REPOSITORY_ID}"
+          for value in "$MASK_CLIENT_ID" "$MASK_TENANT_ID" "$MASK_SUBSCRIPTION_ID"; do
+            echo "::add-mask::${value,,}"
+            echo "::add-mask::${value^^}"
+          done
+
+      - name: Azure login (OIDC, no secret)
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      # One Resource Manager read covered by subscription Reader. Output and
+      # errors are discarded explicitly (independent of AZURE_CORE_OUTPUT) so
+      # no resource names or raw responses are logged.
+      - name: Read-only Azure call (output suppressed)
+        shell: bash
+        run: |
+          if az group list --only-show-errors --output none >/dev/null 2>&1; then
+            echo "Read-only Azure Resource Manager call succeeded; output suppressed by design."
+          else
+            echo "::error::Read-only Azure Resource Manager call failed; details suppressed by design."
+            exit 1
+          fi
