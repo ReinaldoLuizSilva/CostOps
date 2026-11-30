@@ -10,7 +10,7 @@ The scheduled workflow authenticates to Azure as a **user-assigned managed ident
 
 ## Amendments (2026-11-27, specification phase)
 
-- **Immutable OIDC subject.** This repository issues GitHub OIDC tokens with immutable owner/repository IDs (repositories created after 2026-07-15). The federated credential subject is therefore `repo:<owner>@<owner_id>/CostOps@<repo_id>:environment:collect`, not the legacy `repo:<owner>/CostOps:environment:collect`. Azure accepts any subject at creation and only fails at token exchange, so the exact subject is confirmed on the first token exchange in M1. See `docs/discovery/research-cost-apis.md`.
+- **Immutable OIDC subject.** This repository issues GitHub OIDC tokens with immutable owner/repository IDs (repositories created after 2026-07-15). The federated credential subject is therefore `repo:<owner>@<owner_id>/CostOps@<repo_id>:environment:collect`, not the legacy `repo:<owner>/CostOps:environment:collect`. Azure accepts any subject at creation and only fails at token exchange, so the exact subject is confirmed on the first token exchange in M1 (done 2026-11-30, see below). See `docs/discovery/research-cost-apis.md`.
 - **One container per kind of data.** Azure Storage RBAC cannot scope by prefix without ABAC conditions, so data is split into containers and the CI identity's data-plane roles are granted per container:
 
 | Container | Holds | CI identity | Operator |
@@ -21,3 +21,9 @@ The scheduled workflow authenticates to Azure as a **user-assigned managed ident
 | `inventory` | Inventory Snapshots | Storage Blob Data Contributor | Storage Blob Data Contributor |
 | `reports` | Reports | Storage Blob Data Contributor | Storage Blob Data Contributor |
 | `exports` (only if Exports are chosen) | Provider export files | Storage Blob Data Reader | Storage Blob Data Contributor |
+
+## Amendments (2026-11-30, M1, Issue #10)
+
+- **Subject confirmed.** The first token exchange, a manually dispatched job on `main` in Environment `collect`, presented the subject `repo:<owner>@<owner_id>/CostOps@<repo_id>:environment:collect`, and Azure accepted it for the managed identity with no client secret. The legacy `repo:<owner>/CostOps:...` form is not used. Whether Azure compares the subject case-sensitively was not tested; its validation is deferred by specification decision, see `docs/discovery/open-questions.md`.
+- **Identity IDs are Environment secrets.** The client, tenant and subscription IDs are stored as secrets of Environment `collect`, not as variables as the specification first said. They are not credentials, but the runner masks secret values in public logs and prints variables verbatim, and ADR-0005 forbids identifiers in logs. Workflows read them only through the `secrets` context.
+- **Branch restriction enforced by the Environment.** A dispatch from a branch other than `main` is rejected by the `collect` deployment branch policy before a runner is assigned, so no token is requested. This held for a repository administrator's dispatch.

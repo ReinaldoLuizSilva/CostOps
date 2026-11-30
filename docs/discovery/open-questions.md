@@ -21,14 +21,23 @@ Tracked during product discovery. Resolved items move to `GLOSSARY.md` or `docs/
   - Association: the Operator confirmed the subscription is billed through that MCA billing account (listed under its billing profile / invoice section).
   - Support: Free Trial (MS-AZR-0044P, `FreeTrial_2014-09-01`) is a supported Cost Management offer; Azure for Students and Sponsorship, the unsupported cases, do not apply. See `research-cost-apis.md` → *Study subscription: actual offer and billing account*.
 - **B-02 Collection spike outcome** (blocker for M2) — pending, Issue #11. The MCA evidence widens the candidate mechanisms (see *Pending decisions*); none is chosen yet.
-- **B-03 First OIDC token exchange** (blocker for M4) — pending, Issue #10.
+- ~~**B-03 First OIDC token exchange.**~~ **Resolved 2026-11-30 (Issue #10) for the token exchange.** Subject case sensitivity, also named in the specification's B-03, was not tested: its validation is deferred by an explicit specification decision (Operator, 2026-11-30) and tracked under *Open questions*. Evidence comes from the Operator's live runs of `.github/workflows/oidc-proof.yml` at commit `83e6802`; Azure identifiers are deliberately not recorded.
+  - Positive: dispatched on `main` (run 46472748997), the job exchanged its GitHub OIDC token for an Azure token as the lab managed identity with no client secret, selected the subscription and made one read-only Resource Manager call with its output discarded.
+  - Subject: logged with the numeric IDs masked as `repo:ReinaldoLuizSilva@***/CostOps@***:environment:collect`, which confirms the form `repo:<owner>@<owner_id>/CostOps@<repo_id>:environment:collect` (ADR-0006).
+  - Negative (AC-13, early evidence): dispatched from `test/verify-oidc-protection` (run 46473305412), the job was rejected before a runner was assigned with *Branch "test/verify-oidc-protection" is not allowed to deploy to collect due to environment protection rules.* No step ran, so no token was requested. The dispatching account is a repository administrator.
+  - Log review (Operator): no GitHub numeric owner or repository ID and no Azure resource data found. The only GUID in the log is the runner's Worker ID.
+  - Outstanding, tracked in Issue #10:
+    - Operator-side comparison of the log against the exact Azure client, tenant and subscription IDs: not yet recorded.
+    - actionlint and zizmor on the workflow: not executed.
+    - AC-13's other case, a token request without the `collect` environment: not tested.
+    - Subject case sensitivity: see *Open questions*.
 
 ## Open questions
 
 - ~~Finality cutoff vs provider billing periods.~~ **Resolved (specification phase):** a provider-agnostic Re-collection Window of 45 days; see `product-brief.md`.
 - **Cost basis when EffectiveCost is unavailable.** Raised under the MOSP assumption (MOSP data has no amortized cost); under the no-fabrication rule EffectiveCost may be null. The specification picks one Cost Basis per Client per Report: EffectiveCost only when populated on every Cost Record in scope, otherwise BilledCost for everything, stated in the Report. The study subscription is MCA, whose exports document an amortized dataset; whether EffectiveCost is actually populated is confirmed by the spike (Issue #11). The rule stays, since other Clients may still be MOSP.
 - **ChargeCategory.** Raised under the MOSP assumption: the MOSP export has no charge type, so ChargeCategory stays null unless a provider-documented source or rule exists. Whether the MCA data available to the study subscription carries a charge type is confirmed by the spike (Issue #11).
-- **OIDC subject details.** Confirm on the first token exchange (M1) the exact immutable environment subject and whether Azure matches it case-sensitively.
+- **OIDC subject case sensitivity** (deferred by specification decision, 2026-11-30; not a completed test). The exact immutable environment subject is confirmed (B-03). Observed: the subject in the token matched the federated credential the Operator configured. Not observed: how Azure treats a subject that differs only in letter case (owner login or environment name), because no run presented one. Microsoft documents that the subject must match exactly. Testing it would require changing the federated credential, an Operator action; until then, keep the credential's subject byte-identical to the token's.
 
 ## Pending decisions
 
