@@ -59,7 +59,7 @@ flowchart LR
 - **Storage:** partitioned Parquet in Blob Storage, queried in-process with DuckDB; no database server ([ADR-0004](docs/adr/0004-partitioned-parquet-in-blob-queried-with-duckdb.md)).
 - **Infrastructure:** Terraform with remote state; `apply` is manual; a subscription budget guards spend ([ADR-0007](docs/adr/0007-terraform-remote-state-and-manual-apply.md)).
 - **Provider isolation:** each provider's collector is the only code that knows that provider's format; everything downstream speaks FOCUS.
-- **Pending:** the Azure cost collection mechanism (Exports vs Query API) is decided by a hands-on spike in M1.
+- **Azure collection:** a native Cost Management FOCUS export, created by the Operator and only read by CostOps; chosen after a hands-on spike in M1 ([ADR-0009](docs/adr/0009-azure-native-focus-exports-for-collection.md), [mapping](docs/mapping/azure-focus-export.md)).
 
 ## Security principles
 

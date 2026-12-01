@@ -61,19 +61,19 @@ The state of a Cost Record whose Charge Period is still inside the Re-collection
 _Avoid_: Estimated, draft
 
 **Final**:
-The state of a Cost Record whose whole charge month lies outside the Re-collection Window; it is no longer re-collected except by a Targeted Re-collection.
+The state of a Cost Record whose whole charge month lies outside the Re-collection Window; it is no longer re-collected except by a Targeted Re-collection. Finality concerns re-collection only: it does not change any day's status, so a Final partition can still contain Incomplete Days.
 _Avoid_: Closed, settled
 
 **Re-collection Window**:
-The trailing number of days (45 by default) that every scheduled Collection Run collects again, long enough to cover any provider's billing cycle and adjustment period.
+The trailing number of days (45 by default) that every scheduled Collection Run collects again, long enough to cover any provider's billing cycle and adjustment period. Collecting a month again reads the newest provider data available for it; for a provider export that may be only Reprocessing, so the window does not by itself guarantee a Source Refresh of every day in it.
 _Avoid_: Cutoff, lookback
 
 **Incomplete Day**:
-A Charge Period that was among the most recent days when the Collection Run that produced its published data ran, so its cost may still be only partially reported. Incomplete Days are shown as such and excluded from comparisons and anomaly detection.
+A Charge Period that was among the most recent days (3 by default) when the provider produced the source of its published data, so its cost may still be only partially reported. It is measured from the source's own timestamp, never from when CostOps read it. Incomplete Days are shown as such and excluded from comparisons and anomaly detection.
 _Avoid_: Partial day, pending day
 
 **Collection Gap**:
-A Charge Period not covered by any successfully published collection. A Collection Gap is missing data, never zero cost.
+A Charge Period not covered by any successfully published collection, or lying outside or after what that collection's source covers. A Collection Gap is missing data, never zero cost.
 _Avoid_: Missing day, zero day
 
 ### Collection
@@ -83,11 +83,19 @@ One execution of CostOps that fetches provider data for a set of Sub Accounts an
 _Avoid_: Job, sync, import
 
 **Targeted Re-collection**:
-A Collection Run requested explicitly by the Operator for named charge months, used for initial backfill and for correcting Final data. It is the only way a Final partition is rewritten.
+A Collection Run requested explicitly by the Operator for named charge months, used for initial backfill and for correcting Final data. It is the only way a Final partition is rewritten. When newer provider data is needed, the Operator first triggers a Source Refresh (for Azure, a one-time export); CostOps never triggers one itself.
 _Avoid_: Backfill job, manual fix, force refresh
 
+**Source Refresh**:
+A new production of cost data by the provider, such as a new export run, scheduled or requested by the Operator. Only a Source Refresh brings newer provider data or can turn an Incomplete Day into a complete one.
+_Avoid_: Refresh (unqualified), re-export
+
+**Reprocessing**:
+Reading provider data that already existed, such as an earlier export run, and turning it into Cost Records again. It never brings newer data, never changes a day's status, and leaves an equivalent published partition unchanged.
+_Avoid_: Re-collection (when no Source Refresh happened), reload
+
 **Raw Extract**:
-The provider data received in one Collection Run, kept exactly as received, before any normalization.
+The provider data behind a published partition, kept exactly as received, before any normalization. For a provider export it is one export run's files, archived once per source run and reused when that source is reprocessed.
 _Avoid_: Dump, landing data, raw file
 
 **Synthetic Dataset**:
