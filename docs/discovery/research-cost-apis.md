@@ -55,7 +55,7 @@ What the documentation says about this combination:
 - **MCA widens the documented options**, compared with the MOSP assumption the earlier research was written for:
   - Exports: Cost and usage **actual**, **amortized** and **FOCUS** datasets are documented for "MCA that you bought through the Azure website" (FOCUS not at management-group scope). https://learn.microsoft.com/en-us/azure/cost-management-billing/costs/tutorial-improved-exports
   - **Cost Details API**: documented for EA/MCA only, so it becomes a candidate. https://learn.microsoft.com/en-us/azure/cost-management-billing/costs/manage-automation
-  - None of the docs mentions Free Trial specifically for exports or the Cost Details API. Availability at the scope CostOps would use (subscription or billing profile), the roles each scope needs, and what the portal actually offers remain to be confirmed by the spike (Issue #11, B-02). No mechanism is chosen here.
+  - None of the docs mentions Free Trial specifically for exports or the Cost Details API. Availability at the scope CostOps would use (subscription or billing profile), the roles each scope needs, and what the portal actually offers remain to be confirmed by the spike (Issue #11, B-02). No mechanism was chosen at that point; the spike's outcome is under *Collection spike* below.
 
 ## Collection mechanism for MOSP pay-as-you-go (verified 2026-11-27)
 
@@ -72,13 +72,36 @@ What the documentation says about this combination:
 - **Currency**: MS-AZR-0003P in Brazil bills in **BRL**. https://azure.microsoft.com/en-us/pricing/offers/ms-azr-0003p (pay-as-you-go offer; the study subscription's billing currency is unverified and is observed in the spike.)
 - FinOps toolkit hubs (0.2+) do not support MOSP.
 
-### To confirm manually (spike, Issue #11)
+### To confirm manually (spike, Issue #11) — outcomes 2026-12-01
 
-1. Which export datasets/formats the portal offers on the study subscription (actual, amortized, FOCUS).
-2. Whether the Cost Details API is reachable, at which scope and with which role.
-3. Query API page size.
-4. Daily grouping by `ResourceId`.
-5. Billing currency.
+1. Which export datasets/formats the portal offers on the study subscription (actual, amortized, FOCUS). **FOCUS export created and run** at subscription scope (`FocusCost`, `1.2-preview`, CSV). Whether the portal also offered actual and amortized export datasets was not recorded.
+2. Whether the Cost Details API is reachable, at which scope and with which role. **Reachable at subscription scope with the Operator's own sign-in** (actual and amortized reports generated). Not tested with the CostOps identity; not needed by the chosen mechanism.
+3. Query API page size. **Not tested** (no multi-page response); not needed by the chosen mechanism.
+4. Daily grouping by `ResourceId`. **Confirmed** (Query API, and per-row `ResourceId` in the FOCUS export).
+5. Billing currency. **BRL**, the same across every dataset.
+
+## Collection spike (2026-12-01, Issue #11)
+
+The Operator ran every Azure operation by hand on the study subscription; no identifier or amount is recorded. The full evidence and the decision are in [ADR-0009](../adr/0009-azure-native-focus-exports-for-collection.md); the column mapping, observed structure and collection rules are in [`docs/mapping/azure-focus-export.md`](../mapping/azure-focus-export.md).
+
+Summary of observations:
+
+- **Query API** (`2025-03-01`): ActualCost and AmortizedCost at Daily granularity grouped by `ResourceId`; equal totals; three HTTP 429 responses. `ResourceId` + `ServiceName` was inconclusive because of throttling, and `ResourceId` + `ChargeType` was not executed.
+- **Cost Details API** (`2025-03-01`): asynchronous reports (202, `Location`, `Retry-After` 20 s); 8 records, 67 columns each. The totals equalled the Query API's exactly, but the file hashes differed, so no row-level correspondence between actual and amortized data is assumed.
+- **FOCUS export:** one-time, `1.2-preview`, manifest `2024-04-01`, one data part, 8 records, 105 columns. `BilledCost` equalled ActualCost and `EffectiveCost` equalled AmortizedCost exactly.
+- **Cost Analysis:** showed an Actual Cost above zero and below BRL 0.01 for the same scope and dates. This is consistent within the portal's displayed precision, not an exact reconciliation.
+- **Latency:** costs for 2026-11-30 were visible on 2026-12-01. No records for 2026-11-28 or 2026-11-29, which proves neither zero cost nor complete ingestion. One observation is not enough to change the 3-day Incomplete Day default.
+- **Tooling:** the Windows `az.cmd` wrapper mishandled `&` in operation URLs; direct authenticated HTTP from PowerShell worked.
+
+Documentation facts checked on 2026-12-01 for this decision:
+
+- **Export schedules:** cost and usage exports (actual, amortized, FOCUS) run one-time, daily month-to-date, or monthly for last month or last billing month. Run times vary. During days 1–5 of a month, a second daily run refreshes the previous month; it is not shown in the run history, and an export created on days 1–5 does not produce the previous month. https://learn.microsoft.com/en-us/azure/cost-management-billing/costs/tutorial-improved-exports
+- **Historical exports:** one calendar month per run; up to 13 months back in the portal ("Export selected dates"), up to 7 years through the REST API for cost and usage datasets. Exports API `timeframe` values include `MonthToDate`, `TheLastMonth` and `Custom`; a `Custom` period is at most one calendar month. https://learn.microsoft.com/en-us/rest/api/cost-management/exports/create-or-update?view=rest-cost-management-2025-03-01
+- **Layout:** `Container/Directory/ExportName/[YYYYMMDD-YYYYMMDD]/[RunID]/` with `manifest.json`. Partitioning splits files by size (each under 1 GB uncompressed). With overwrite on, a month folder keeps only the latest run. Formats: CSV (none or gzip) or Parquet (none or snappy).
+- **Identity and permissions:** a new export can get a system-assigned managed identity, to which Cost Management grants Storage Blob Data Contributor on the container. Creating it needs `roleAssignments/write` on the storage account; regular runs need no Owner rights.
+- **Latency and month close:** MCA and EA data typically appears within 8–24 h, pay-as-you-go within up to 72 h. Export data is available within about 4 h of a run starting. A billing period is typically closed up to 72 h after it ends, and charges can change until the fifth day after it ends. https://learn.microsoft.com/en-us/azure/cost-management-billing/costs/understand-cost-mgt-data
+- **FOCUS dataset versions:** the schema index lists `1.2-preview` as the latest FOCUS dataset; no end-of-preview date is given. The 1.2-preview table has 105 columns, and the observed header differs from it (mapping document). https://learn.microsoft.com/en-us/azure/cost-management-billing/dataset-schema/schema-index
+- **Terraform:** the `azurerm_subscription_cost_management_export` documentation lists export types `ActualCost`, `AmortizedCost` and `Usage` only, format `Csv` only, and no FOCUS, partitioning or identity settings. https://github.com/hashicorp/terraform-provider-azurerm/blob/main/website/docs/r/subscription_cost_management_export.html.markdown
 
 ## GitHub Actions OIDC, Environments and Terraform import (verified 2026-11-27)
 

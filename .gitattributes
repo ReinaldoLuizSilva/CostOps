@@ -2,6 +2,13 @@
 # every platform, so Ruff, Terraform fmt and CI see the same bytes.
 * text=auto eol=lf
 
+# Azure export contract fixtures reproduce the observed provider format: UTF-8
+# BOM and CRLF line endings, on purpose. The manifest's byteCount must equal the
+# file size, so Git never converts them (-text), and the CR before each LF is
+# not reported as trailing whitespace (cr-at-eol). Other files keep the default
+# whitespace checks.
+tests/fixtures/azure/focus-export/**/*.csv -text whitespace=cr-at-eol
+
 *.parquet binary
 *.png     binary
 *.jpg     binary

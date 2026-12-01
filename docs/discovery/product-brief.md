@@ -44,7 +44,8 @@ Azure already provides anomaly alerts, budgets and scheduled cost emails, for Az
 - Cost Records are daily (UTC Charge Periods); comparisons use calendar months.
 - Each scheduled run re-collects every charge month that overlaps the Re-collection Window (default 45 days, configurable). A charge month becomes Final once its last day falls outside the window. This is provider-agnostic and covers billing cycles anchored on any day (decided in the specification phase, replacing the earlier "day N of the next month" cutoff).
 - Final partitions are rewritten only by a Targeted Re-collection explicitly requested by the Operator (also used for initial backfill).
-- The most recent ~3 days are Incomplete Days: flagged in reports and excluded from anomaly detection.
+- The most recent ~3 days are Incomplete Days: flagged in reports and excluded from anomaly detection. They are counted back from when the provider produced the data's source, not from when CostOps read it, so a Final partition can still hold Incomplete Days.
+- **Azure (accepted limitation of v0.1.0).** Azure cost data comes from a native FOCUS export that the Operator creates and CostOps only reads ([ADR-0009](../adr/0009-azure-native-focus-exports-for-collection.md)). Re-collecting a month means reading its newest export run. Without a new export run that is only Reprocessing, so the window does not guarantee that every one of its days is refreshed from the source. Newer data for older months comes from an Operator-created one-time export plus a Targeted Re-collection. Details: [`docs/mapping/azure-focus-export.md`](../mapping/azure-focus-export.md).
 
 ## Currency
 

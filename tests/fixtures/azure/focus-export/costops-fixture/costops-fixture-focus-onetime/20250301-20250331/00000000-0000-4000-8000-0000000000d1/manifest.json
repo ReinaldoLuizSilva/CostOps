@@ -1,0 +1,34 @@
+{
+  "manifestVersion": "2024-04-01",
+  "byteCount": 6552,
+  "blobCount": 1,
+  "dataRowCount": 6,
+  "exportConfig": {
+    "exportName": "costops-fixture-focus-onetime",
+    "dataVersion": "1.2-preview",
+    "apiVersion": "2025-03-01",
+    "type": "FocusCost",
+    "timeFrame": "Custom",
+    "granularity": "Daily"
+  },
+  "deliveryConfig": {
+    "partitionData": true,
+    "dataOverwriteBehavior": "OverwritePreviousReport",
+    "fileFormat": "Csv",
+    "compressionMode": "None"
+  },
+  "runInfo": {
+    "executionType": "OnDemand",
+    "submittedTime": "2025-04-07T06:15:42.1234567Z",
+    "runId": "00000000-0000-4000-8000-0000000000d1",
+    "startDate": "2025-03-01T00:00:00Z",
+    "endDate": "2025-03-31T00:00:00Z"
+  },
+  "blobs": [
+    {
+      "blobName": "costops-fixture/costops-fixture-focus-onetime/20250301-20250331/00000000-0000-4000-8000-0000000000d1/part_0_0001.csv",
+      "byteCount": 6552,
+      "dataRowCount": 6
+    }
+  ]
+}
