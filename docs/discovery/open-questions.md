@@ -20,9 +20,17 @@ Tracked during product discovery. Resolved items move to `GLOSSARY.md` or `docs/
   - Billing account: type **Individual**, agreement **Microsoft Customer Agreement (MCA)**.
   - Association: the Operator confirmed the subscription is billed through that MCA billing account (listed under its billing profile / invoice section).
   - Support: Free Trial (MS-AZR-0044P, `FreeTrial_2014-09-01`) is a supported Cost Management offer; Azure for Students and Sponsorship, the unsupported cases, do not apply. See `research-cost-apis.md` → *Study subscription: actual offer and billing account*.
-- **B-02 Collection spike outcome** (blocker for M2) — **decided 2026-12-01, Issue #11; still open operationally.** The spike (Operator, by hand) chose Azure's native FOCUS export (`FocusCost`, dataset version `1.2-preview`) as the collection mechanism: [ADR-0009](../adr/0009-azure-native-focus-exports-for-collection.md), with the column mapping and collection rules in [`docs/mapping/azure-focus-export.md`](../mapping/azure-focus-export.md) and the evidence in `research-cost-apis.md` → *Collection spike*. B-02 is resolved once ADR-0009 is merged and the specification errata are published on Issue #3.
+- ~~**B-02 Collection spike outcome** (blocker for M2).~~ **Resolved 2026-12-01 (Issue #11).** The spike (Operator, by hand) chose Azure's native FOCUS export (`FocusCost`, dataset version `1.2-preview`) as the collection mechanism: [ADR-0009](../adr/0009-azure-native-focus-exports-for-collection.md), with the column mapping and collection rules in [`docs/mapping/azure-focus-export.md`](../mapping/azure-focus-export.md) and the evidence in `research-cost-apis.md` → *Collection spike*.
+  - Resolution conditions, both met:
+    1. ADR-0009 merged in PR #44, commit `94b1ba1`.
+    2. Specification errata E-01 to E-15 published on Issue #3: https://github.com/ReinaldoLuizSilva/CostOps/issues/3#issuecomment-7319865963
   - Confirmed: `ResourceId` at Daily granularity (Query API and FOCUS export); charge category and amortized cost available; billing currency BRL; Cost Details API reachable with the Operator's own sign-in.
   - Not tested, and not needed by the chosen mechanism: Query API pagination and page size, which the specification's B-02 lists.
+  - Resolving B-02 does not validate the remaining experimental limitations. They stay open below (*Open questions*) and in the acceptance criteria of the issues that own them:
+    - the previous-month refresh on days 1–5 (#24);
+    - scheduled-run metadata and `endDate` semantics (#22);
+    - multi-part exports and consistent retrieval (#14);
+    - the read of `exports` through the CostOps OIDC identity (#24).
 - ~~**B-03 First OIDC token exchange.**~~ **Resolved 2026-11-30 (Issue #10).** The Operator's live runs, all manual dispatches, verified three things: the token exchange with no client secret, the immutable environment subject, and both AC-13 scenarios. Subject case sensitivity is documented by Microsoft and its experimental test is waived for v0.1.0 (errata on Issue #3; see *Open questions*). Azure identifiers are deliberately not recorded.
   - Runs:
     - **46472748997**, `oidc-proof.yml` on `main` (`83e6802`): positive proof. The job exchanged its GitHub OIDC token for an Azure token as the lab managed identity, selected the subscription and made one read-only Resource Manager call with its output discarded. The subject, logged with numeric IDs masked, was `repo:ReinaldoLuizSilva@***/CostOps@***:environment:collect`, which confirms `repo:<owner>@<owner_id>/CostOps@<repo_id>:environment:collect` (ADR-0006).
